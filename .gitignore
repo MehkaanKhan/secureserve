@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Env and secrets
+.env
+*.pem
+*.key
+kubeconfig*
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!example.tfvars
+.terraform.lock.hcl
+
+# Data and models
+app/data/chroma/
+*.gguf
+ollama-data/
+
+# Reports generated in CI
+sbom*.json
+trivy-*.json
+semgrep-*.json
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/

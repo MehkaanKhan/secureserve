@@ -1,0 +1,10 @@
+# Replace MEMBER_X with real GitHub usernames (scripts/leader-setup.sh does this for you)
+/app/                @muhammadbaidarb1453-cpu
+/docker/             @abdullah5creates
+/k8s/                @abdullah5creates
+/.github/workflows/  @MehkaanKhan
+/gitops/             @MehkaanKhan
+/terraform/          @MehkaanKhan
+/security/           @doopdee
+/monitoring/         @doopdee
+/loadtest/           @doopdee
