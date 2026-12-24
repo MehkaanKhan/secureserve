@@ -1,0 +1,11 @@
+# Docker uses this file for docker/Dockerfile. Ignore everything, then allow
+# only the app, so secrets such as .env can never end up in the image.
+*
+!app/
+
+app/tests/
+app/requirements-dev.txt
+app/data/
+**/__pycache__/
+**/*.pyc
+**/.env*
