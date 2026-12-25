@@ -1,0 +1,57 @@
+# Run from the repo root:
+#   docker compose -f docker/docker-compose.yml up --build
+# Add the real model (large download):
+#   docker compose -f docker/docker-compose.yml --profile llm up --build
+
+name: secureserve
+
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: secureserve-api:dev
+    # .env.example supplies the defaults, .env (optional) overrides them.
+    env_file:
+      - path: ../.env.example
+      - path: ../.env
+        required: false
+    ports:
+      - "8000:8000"
+    depends_on:
+      chroma:
+        condition: service_healthy
+    restart: unless-stopped
+    # The healthcheck comes from the Dockerfile.
+
+  chroma:
+    image: chromadb/chroma:1.5.9
+    # No published port: only other services reach it, at chroma:8000.
+    volumes:
+      - chroma-data:/data
+    healthcheck:
+      # The image may not ship curl, so open the port with bash.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8000 && printf 'GET /api/v2/heartbeat HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 5
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:0.40.25
+    # Only starts with `--profile llm`; mock mode does not need it.
+    profiles: ["llm"]
+    volumes:
+      - ollama-data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  chroma-data:
+  ollama-data:
