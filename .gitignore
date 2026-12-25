@@ -12,6 +12,7 @@ htmlcov/
 *.pem
 *.key
 kubeconfig*
+k8s/secret.yaml
 
 # Terraform
 .terraform/
