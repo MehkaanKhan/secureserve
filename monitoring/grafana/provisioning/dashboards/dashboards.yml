@@ -1,0 +1,11 @@
+# Tells Grafana to load every dashboard JSON file in the folder below.
+apiVersion: 1
+
+providers:
+  - name: secureserve
+    folder: SecureServe
+    type: file
+    # The repo file is the source of truth. UI changes cannot be saved over it.
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards
