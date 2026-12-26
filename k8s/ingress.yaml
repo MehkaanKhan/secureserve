@@ -1,0 +1,21 @@
+# Sends outside HTTP traffic to the api Service. An Ingress does nothing until
+# an ingress controller runs in the cluster. We use Contour, see README.md.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: api
+  labels:
+    app: api
+spec:
+  ingressClassName: contour
+  rules:
+    # No host, so it matches any address, including localhost.
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: api
+                port:
+                  name: http

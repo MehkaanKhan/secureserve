@@ -1,0 +1,31 @@
+# Deploy everything listed here with:
+#   kubectl apply -k k8s
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Put every object in this namespace.
+namespace: secureserve
+
+resources:
+  - namespace.yaml
+  - chroma.yaml
+  - api.yaml
+  - ingress.yaml
+
+# Builds the ConfigMap and adds a hash of its content to the name. Changing a
+# value changes the name, so the api Pods restart with the new settings.
+configMapGenerator:
+  - name: api-config
+    literals:
+      - LLM_BACKEND=mock
+      - OLLAMA_URL=http://ollama:11434
+      - OLLAMA_MODEL=qwen2.5:0.5b
+      - CHROMA_HOST=chroma
+      - CHROMA_PORT=8000
+      - LOG_LEVEL=info
+
+# The image version to run. CI pushes one tag per commit SHA. To change it:
+#   cd k8s && kustomize edit set image ghcr.io/mehkaankhan/secureserve-api:<sha>
+images:
+  - name: ghcr.io/mehkaankhan/secureserve-api
+    newTag: 7d6c1749c1f3ae43e6d15768f161c0cdee74bcc1

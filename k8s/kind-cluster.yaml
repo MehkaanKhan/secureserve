@@ -1,0 +1,16 @@
+# Local cluster settings, read by kind and not by Kustomize:
+#   kind create cluster --config k8s/kind-cluster.yaml
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: secureserve
+nodes:
+  - role: control-plane
+    # Pinned by digest so everyone gets the same Kubernetes version.
+    image: kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed
+    # The node is a container, so its port 80 (the ingress controller) must be
+    # published to reach it from the browser: http://localhost:8080
+    extraPortMappings:
+      - containerPort: 80
+        hostPort: 8080
+        # Only reachable from this machine, not from the rest of the network.
+        listenAddress: "127.0.0.1"
