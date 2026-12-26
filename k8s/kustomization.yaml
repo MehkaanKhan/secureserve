@@ -10,6 +10,7 @@ resources:
   - namespace.yaml
   - chroma.yaml
   - api.yaml
+  - hpa.yaml
   - ingress.yaml
 
 # Builds the ConfigMap and adds a hash of its content to the name. Changing a
