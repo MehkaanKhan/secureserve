@@ -66,3 +66,29 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+  # GitOps: after a merge into dev, write the new image tag into
+  # k8s/kustomization.yaml. ArgoCD sees the commit and deploys it.
+  update-manifest:
+    needs: build-push
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dev
+          # dev is protected; this fine-grained token (repo admin, Contents: write,
+          # this repo only) is allowed to push the one-line tag change.
+          token: ${{ secrets.GITOPS_TOKEN }}
+      - name: Set new image tag
+        run: sed -i "s/^\(\s*newTag:\).*/\1 ${GITHUB_SHA}/" k8s/kustomization.yaml
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add k8s/kustomization.yaml
+          # [skip ci] stops this commit from starting another CI run (no loop).
+          git commit -m "deploy(k8s): api image ${GITHUB_SHA::7} [skip ci]" || { echo "Tag already current"; exit 0; }
+          git pull --rebase origin dev
+          git push origin HEAD:dev
