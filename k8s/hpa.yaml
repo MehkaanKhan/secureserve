@@ -1,0 +1,24 @@
+# Adds API Pods when they are busy and removes them when they are not. Needs
+# metrics-server for the CPU numbers, see README.md.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: api
+  labels:
+    app: api
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: api
+  # At least two, so the app keeps answering if one dies.
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          # Percent of the CPU request (100m), averaged over all API Pods.
+          averageUtilization: 60

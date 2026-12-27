@@ -5,8 +5,14 @@ metadata:
   labels:
     app: api
 spec:
-  # Two Pods, so the app keeps answering if one dies.
-  replicas: 2
+  # No "replicas" here: hpa.yaml sets the number of Pods. A fixed number in Git
+  # would make ArgoCD undo the scaling.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # Start one new Pod and wait until it is ready before stopping an old one.
+      maxSurge: 1
+      maxUnavailable: 0
   selector:
     matchLabels:
       app: api
@@ -41,6 +47,16 @@ spec:
             - secretRef:
                 name: api-secret
                 optional: true
+          resources:
+            # Reserved for the Pod. The HPA measures CPU use against this.
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            # The most it may use: above the CPU limit it is slowed down, above
+            # the memory limit it is killed and restarted.
+            limits:
+              cpu: 500m
+              memory: 256Mi
           # Not ready: the Pod gets no traffic.
           readinessProbe:
             httpGet:
