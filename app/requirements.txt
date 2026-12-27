@@ -1,3 +1,5 @@
-fastapi==0.116.1
+fastapi==0.169.0
+# Installed by FastAPI. Pinned so a rebuild cannot change the scanned version.
+starlette==1.11.2
 uvicorn==0.35.0
 prometheus-client==0.22.1
