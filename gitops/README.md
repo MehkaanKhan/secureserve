@@ -28,7 +28,8 @@ Open https://localhost:8081 (accept the self-signed certificate warning).
 ArgoCD checks Git about every 3 minutes. Click **Refresh** in the UI to check now.
 
 ## Rollback
-Revert the deploy commit and ArgoCD returns to the previous image:
+Full steps and a tested example are in [docs/ROLLBACK.md](../docs/ROLLBACK.md).
+Short version: revert the deploy commit and ArgoCD returns to the previous image:
 ```bash
 git checkout dev && git pull
 git log --oneline -- k8s/kustomization.yaml   # find the "deploy(k8s)" commit
@@ -38,10 +39,14 @@ git push -u origin rollback/<sha>   # open a PR, merge it
 ```
 
 ## Self-heal demo
+Deploy a wrong image by hand, as if someone bypassed the pipeline:
 ```bash
-kubectl -n secureserve scale deployment/api --replicas=5
+kubectl -n secureserve set image deployment/api api=nginx:latest
+kubectl -n secureserve get pods -w
 ```
-ArgoCD sets it back to 2, because Git says 2.
+ArgoCD sees that the cluster no longer matches Git and switches the image back
+within seconds. (The number of Pods is not a good example any more: the HPA in
+`k8s/hpa.yaml` controls it, so it is deliberately not set in Git.)
 
 ## The GITOPS_TOKEN secret
 `dev` is protected, so CI needs a token that may push the tag change:
