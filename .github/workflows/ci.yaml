@@ -2,6 +2,14 @@ name: CI
 on:
   push:
     branches: [dev, main]
+    # A push that changes only these files needs no new image. This matters for
+    # rollback: merging a revert of a deploy commit must not rebuild dev and
+    # deploy the bad code again. ArgoCD still deploys manifest-only changes.
+    paths-ignore:
+      - "k8s/kustomization.yaml"
+      - "docs/**"
+      - "**/README.md"
+      - "CONTRIBUTING.md"
   pull_request:
     branches: [dev, main]
 
