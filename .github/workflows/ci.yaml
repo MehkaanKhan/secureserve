@@ -15,6 +15,16 @@ concurrency:
 
 env:
   IMAGE: ghcr.io/mehkaankhan/secureserve-api
+  # Scanners are pinned by digest: a tag can be moved to a malicious image, as
+  # happened to Trivy in March 2026, but a digest always means the same image.
+  # v8.30.1
+  GITLEAKS: ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+  # 1.190.0
+  SEMGREP: semgrep/semgrep@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402
+  # 0.77.0
+  TRIVY: ghcr.io/aquasecurity/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  # v1.58.0
+  SYFT: ghcr.io/anchore/syft@sha256:1be4f32a53fdf0e20751603b88a26853044648089a017cc5cad7f5778a9fda03
 
 jobs:
   lint-test:
@@ -22,8 +32,8 @@ jobs:
     env:
       LLM_BACKEND: mock
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
           cache: pip
@@ -33,39 +43,100 @@ jobs:
       - run: ruff format --check app
       - run: pytest app/tests -v
 
+  # Gate 1: fails if any commit, old or new, contains a password or key.
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # Full history: a secret deleted later is still readable in old commits.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Gitleaks
+        run: docker run --rm --network none -v "$PWD:/repo:ro" "$GITLEAKS" git /repo --redact --verbose
+
+  # Gate 2: fails on risky patterns in the code, Dockerfile, manifests and workflows.
+  code-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # --error makes findings fail the job; without it Semgrep only reports them.
+      # The GIT_CONFIG variables let Git read a repo owned by another user (the runner).
+      - name: Semgrep
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/src \
+            "$SEMGREP" semgrep scan --error --metrics=off \
+            --config p/python --config p/dockerfile --config p/kubernetes --config p/github-actions
+
+  # Build, scan, then push. The image reaches GHCR only if every gate passed.
   build-push:
-    needs: lint-test
+    needs: [lint-test, secrets, code-scan]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
-        if: github.event_name == 'push'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       # Tags: full commit SHA (exact version for GitOps) and branch name (dev / main).
       - id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
           images: ${{ env.IMAGE }}
           tags: |
             type=sha,format=long,prefix=
             type=ref,event=branch
             type=ref,event=pr
-      - uses: docker/build-push-action@v6
+      # load keeps the image on the runner instead of pushing it.
+      - name: Build image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: docker/Dockerfile
-          push: ${{ github.event_name == 'push' }}
-          tags: ${{ steps.meta.outputs.tags }}
+          load: true
+          tags: |
+            secureserve-api:scan
+            ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      # Scan a file, so the scanners never need access to the Docker daemon.
+      - name: Export image for scanning
+        run: |
+          mkdir scan
+          docker save secureserve-api:scan -o scan/image.tar
+      # Not a gate: lists everything in the image. Runs before Trivy, so the
+      # list is available even when Trivy fails the build.
+      - name: Syft SBOM
+        run: |
+          docker run --rm --network none -e SYFT_CHECK_FOR_APP_UPDATE=false -v "$PWD/scan:/scan" "$SYFT" \
+            scan docker-archive:/scan/image.tar -o spdx-json=/scan/sbom.spdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: scan/sbom.spdx.json
+          if-no-files-found: error
+      # Gate 3: fails on known vulnerabilities. Rules are in security/trivy.yaml.
+      - name: Trivy
+        run: |
+          docker run --rm -v "$PWD/scan:/scan:ro" -v "$PWD/security:/security:ro" "$TRIVY" \
+            image --config /security/trivy.yaml --input /scan/image.tar
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        if: github.event_name == 'push'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Pushes the image that was scanned, not a rebuild of it.
+      - name: Push image
+        if: github.event_name == 'push'
+        run: docker push --all-tags "$IMAGE"
+
   # GitOps: after a merge into dev, write the new image tag into
   # k8s/kustomization.yaml. ArgoCD sees the commit and deploys it.
   update-manifest:
@@ -75,7 +146,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: dev
           # dev is protected; this fine-grained token (repo admin, Contents: write,

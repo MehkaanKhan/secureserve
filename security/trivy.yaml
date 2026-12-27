@@ -1,0 +1,18 @@
+# Rules for the Trivy image gate in .github/workflows/ci.yaml.
+
+# Any finding that matches the rules below fails the build.
+exit-code: 1
+
+severity:
+  - HIGH
+  - CRITICAL
+
+scan:
+  # Secrets are covered by Gitleaks.
+  scanners:
+    - vuln
+
+vulnerability:
+  # Skip CVEs with no released fix: we could not act on them, so they would
+  # block every build. The build fails as soon as a fix is available.
+  ignore-unfixed: true
