@@ -2,9 +2,11 @@
 
 A small question-answering service over the sample docs in app/data/docs.
 /ask first retrieves the most relevant passages (RAG, see app/rag.py), then
-the backend writes the answer. Only the mock backend exists so far: it returns
-the best passage instead of calling a model, so the rest of the pipeline
-(Docker, CI, K8s, monitoring) can run without one.
+the backend writes the answer (LLM_BACKEND):
+    mock    returns the best passage without a model, so the pipeline (Docker,
+            CI, K8s, monitoring) runs anywhere. This is the default.
+    ollama  sends the question and passages to Ollama (see app/llm.py). If
+            Ollama fails, the answer falls back to mock and the error is counted.
 
 Run locally from the repo root:
     uvicorn app.main:app --host 0.0.0.0 --port 8000
@@ -21,13 +23,10 @@ from fastapi.responses import Response
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from pydantic import BaseModel, Field
 
-from app import rag
+from app import llm, rag
 
-SUPPORTED_BACKENDS = {"mock"}
-MOCK_ANSWER = (
-    "This is a mock answer from SecureServe. "
-    "The real model is not connected yet (LLM_BACKEND=mock)."
-)
+SUPPORTED_BACKENDS = {"mock", "ollama"}
+MOCK_ANSWER = "This is a mock answer from SecureServe: no model was used."
 TOP_K = 3
 PASSAGE_CHARS = 400
 CHROMA_RETRY_SECONDS = 30
@@ -98,6 +97,30 @@ RETRIEVAL_LATENCY = Histogram(
     ["store"],
 )
 
+# LLM metrics. The numbers come from Ollama's reply, see app/llm.py.
+LLM_LATENCY = Histogram(
+    "secureserve_llm_latency_seconds",
+    "Time for Ollama to answer one question",
+    ["model"],
+    buckets=(0.5, 1, 2, 5, 10, 20, 30, 60, 120),
+)
+LLM_TOKENS = Counter(
+    "secureserve_llm_tokens_total",
+    "Tokens processed by the model",
+    ["model", "type"],  # type: prompt or completion
+)
+LLM_TOKENS_PER_SECOND = Histogram(
+    "secureserve_llm_tokens_per_second",
+    "Generation speed of each answer",
+    ["model"],
+    buckets=(1, 2, 5, 10, 20, 30, 50, 75, 100, 200),
+)
+LLM_ERRORS = Counter(
+    "secureserve_llm_errors_total",
+    "Questions where Ollama failed and the mock answer was used",
+    ["model"],
+)
+
 
 def endpoint_label(request: Request) -> str:
     route = request.scope.get("route")
@@ -133,8 +156,31 @@ def get_backend() -> str:
     return backend
 
 
-def generate_answer(question: str, backend: str, context: list[rag.Hit]) -> str:
-    # Phase 3 adds the Ollama backend, which gets the question and the context.
+def generate_answer(
+    question: str, backend: str, context: list[rag.Hit]
+) -> tuple[str, str]:
+    """Return the answer and the backend that actually wrote it."""
+    if backend == "ollama":
+        start = time.perf_counter()
+        try:
+            result = llm.ollama_generate(question, context)
+        except llm.LLMError as exc:
+            model = llm.settings()[1]
+            LLM_ERRORS.labels(model).inc()
+            logger.warning("Ollama failed (%s), using the mock answer", exc)
+        else:
+            LLM_LATENCY.labels(result.model).observe(time.perf_counter() - start)
+            LLM_TOKENS.labels(result.model, "prompt").inc(result.prompt_tokens)
+            LLM_TOKENS.labels(result.model, "completion").inc(result.completion_tokens)
+            if result.tokens_per_second:
+                LLM_TOKENS_PER_SECOND.labels(result.model).observe(
+                    result.tokens_per_second
+                )
+            return result.answer, "ollama"
+    return mock_answer(context), "mock"
+
+
+def mock_answer(context: list[rag.Hit]) -> str:
     if not context:
         return MOCK_ANSWER + " No matching passage was found in the docs."
     best = context[0]
@@ -155,6 +201,7 @@ class AskResponse(BaseModel):
     question: str
     answer: str
     backend: str
+    fallback: bool  # True when LLM_BACKEND=ollama failed and mock answered
     sources: list[str]
 
 
@@ -171,11 +218,15 @@ def ask(body: AskRequest):
     start = time.perf_counter()
     context = store.search(question, TOP_K)
     RETRIEVAL_LATENCY.labels(store.kind).observe(time.perf_counter() - start)
-    answer = generate_answer(question, backend, context)
-    ANSWERS.labels(backend).inc()
+    answer, used = generate_answer(question, backend, context)
+    ANSWERS.labels(used).inc()
     sources = list(dict.fromkeys(hit.source for hit in context))
     return AskResponse(
-        question=question, answer=answer, backend=backend, sources=sources
+        question=question,
+        answer=answer,
+        backend=used,
+        fallback=used != backend,
+        sources=sources,
     )
 
 
