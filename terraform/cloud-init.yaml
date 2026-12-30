@@ -1,0 +1,58 @@
+#cloud-config
+# Runs once, on the VM's first boot.
+package_update: true
+packages:
+  - docker.io
+  - docker-compose-v2
+
+write_files:
+  - path: /opt/secureserve/compose.yml
+    content: |
+      name: secureserve
+      services:
+        api:
+          image: ${image}
+          ports:
+            - "80:8000"
+          environment:
+            LLM_BACKEND: mock
+            CHROMA_HOST: chroma
+            CHROMA_PORT: "8000"
+          depends_on:
+            - chroma
+          restart: unless-stopped
+        chroma:
+          image: chromadb/chroma:1.5.9
+          volumes:
+            - chroma-data:/data
+          restart: unless-stopped
+      volumes:
+        chroma-data:
+
+  # Continuous deployment to the VM: every 5 minutes, pull the image CI last
+  # pushed and restart only if it changed.
+  - path: /etc/systemd/system/secureserve-update.service
+    content: |
+      [Unit]
+      Description=Pull and restart SecureServe if CI pushed a new image
+      [Service]
+      Type=oneshot
+      WorkingDirectory=/opt/secureserve
+      ExecStart=/usr/bin/docker compose pull --quiet
+      ExecStart=/usr/bin/docker compose up -d
+
+  - path: /etc/systemd/system/secureserve-update.timer
+    content: |
+      [Unit]
+      Description=Check for a new SecureServe image every 5 minutes
+      [Timer]
+      OnBootSec=2min
+      OnUnitActiveSec=5min
+      [Install]
+      WantedBy=timers.target
+
+runcmd:
+  - systemctl enable --now docker
+  - cd /opt/secureserve && docker compose up -d
+  - systemctl daemon-reload
+  - systemctl enable --now secureserve-update.timer
