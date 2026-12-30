@@ -126,3 +126,22 @@ def test_ask_falls_back_to_mock_when_ollama_fails(monkeypatch):
 def test_health_reports_ollama_backend(monkeypatch):
     monkeypatch.setenv("LLM_BACKEND", "ollama")
     assert client.get("/health").json()["backend"] == "ollama"
+
+
+def test_ollama_is_not_asked_when_no_document_matches(monkeypatch):
+    monkeypatch.setenv("LLM_BACKEND", "ollama")
+
+    def must_not_run(question, context):
+        raise AssertionError("Ollama was called without any context")
+
+    monkeypatch.setattr(llm, "ollama_generate", must_not_run)
+    data = client.post("/ask", json={"question": "zzzz qqqq"}).json()
+    assert data["answer"] == llm.NOT_FOUND
+    assert data["backend"] == "ollama"
+    assert data["fallback"] is False
+    assert data["sources"] == []
+
+
+def test_prompt_tells_the_model_what_to_say_when_unsure():
+    assert llm.NOT_FOUND in llm.SYSTEM_PROMPT
+    assert "not allowed" in llm.SYSTEM_PROMPT

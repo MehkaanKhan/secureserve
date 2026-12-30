@@ -15,10 +15,14 @@ import httpx
 
 from app.rag import Hit
 
+# Tested against qwen2.5:0.5b on sample questions: the looser first version said phones are
+# allowed in exams and the library opens on Sundays, both the opposite of the documents.
+NOT_FOUND = "I could not find that in the documents."
 SYSTEM_PROMPT = (
-    "You answer questions about university documents. "
-    "Use only the context below. If the answer is not in the context, "
-    "say you do not know. Answer in at most three sentences."
+    "You answer questions about university documents. Answer ONLY from the context. "
+    "If the context says something is not allowed, say it is not allowed. "
+    f"If the answer is not in the context, say: {NOT_FOUND} "
+    "Answer in one or two sentences."
 )
 
 

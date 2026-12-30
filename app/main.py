@@ -160,6 +160,10 @@ def generate_answer(
     question: str, backend: str, context: list[rag.Hit]
 ) -> tuple[str, str]:
     """Return the answer and the backend that actually wrote it."""
+    if backend == "ollama" and not context:
+        # Nothing in the documents matched: a small model would answer from its own memory
+        # (it said "Paris" to a question about France), so it is not asked at all.
+        return llm.NOT_FOUND, "ollama"
     if backend == "ollama":
         start = time.perf_counter()
         try:
