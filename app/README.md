@@ -10,7 +10,7 @@ answer: a mock answer by default, or a small local model through Ollama.
 | `rag.py` | Loads the docs, turns text into vectors, stores and searches them (ChromaDB or memory) |
 | `llm.py` | Calls Ollama with the question and the passages, reads its token counts and timings |
 | `data/docs/*.md` | Four made-up sample documents (calendar, exams, library, IT). Not real policy |
-| `tests/` | 30 pytest tests. They need no network, no Chroma and no model |
+| `tests/` | 32 pytest tests. They need no network, no Chroma and no model |
 
 ## Endpoints
 
@@ -48,9 +48,11 @@ Compose reads them from `.env.example` (and `.env`), Kubernetes from the ConfigM
 3. **Answer:**
    - `mock` returns the best passage with a fixed sentence in front. No model, so the whole
      pipeline (CI, Docker, Kubernetes, monitoring) runs anywhere.
-   - `ollama` sends a system prompt ("use only the context, say you do not know otherwise,
-     at most three sentences"), the passages and the question to `POST /api/generate` with
-     `stream: false`, `temperature: 0.2` and `num_predict: 200`.
+   - `ollama` sends a system prompt (answer only from the context, say something is not allowed
+     when the context says so, otherwise "I could not find that in the documents"), the passages
+     and the question to `POST /api/generate` with `stream: false`, `temperature: 0.2` and
+     `num_predict: 200`. If no passage matched, the model is not asked at all: a small model
+     would answer from its own memory instead.
 4. **If Ollama fails** (not running, model not pulled, timeout, broken reply) the mock answer is
    returned, `backend` says `mock`, `fallback` is `true`, and `secureserve_llm_errors_total` goes
    up. The user always gets an answer and the failure is visible in Grafana.
@@ -95,7 +97,7 @@ From the repo root:
 ```bash
 python -m venv .venv && .venv/Scripts/activate      # Linux/macOS: source .venv/bin/activate
 pip install -r app/requirements-dev.txt
-pytest app -q                                       # 30 tests, no network needed
+pytest app -q                                       # 32 tests, no network needed
 ruff check app
 uvicorn app.main:app --port 8000                    # mock backend, vectors in memory
 curl -X POST localhost:8000/ask -H "Content-Type: application/json" -d '{"question": "How many books can I borrow?"}'
@@ -104,7 +106,7 @@ curl -X POST localhost:8000/ask -H "Content-Type: application/json" -d '{"questi
 ### With the real model, on a laptop without a GPU
 
 `qwen2.5:0.5b` is a 0.5 billion parameter model, about 400 MB. Ollama runs it on the CPU when
-there is no GPU; it needs about 1 GB of RAM and answers in a few seconds.
+there is no GPU. Measured on a laptop CPU: about 26 tokens per second, 5 seconds per answer.
 
 1. Install Ollama from ollama.com and run `ollama pull qwen2.5:0.5b`.
 2. Start the API pointing at it:
