@@ -5,7 +5,7 @@
 
 app/tests/
 app/requirements-dev.txt
-app/data/
+app/data/chroma/
 **/__pycache__/
 **/*.pyc
 **/.env*
