@@ -1,0 +1,54 @@
+// Alloy collects the Pod logs and sends them to Loki (Kubernetes).
+// Alloy replaces Promtail, which is no longer maintained.
+
+// Find the Pods of the app.
+discovery.kubernetes "pods" {
+	role = "pod"
+
+	namespaces {
+		names = ["secureserve"]
+	}
+}
+
+// Label the logs with app (for example "api"), Pod and container name.
+discovery.relabel "pods" {
+	targets = discovery.kubernetes.pods.targets
+
+	rule {
+		source_labels = ["__meta_kubernetes_pod_label_app"]
+		target_label  = "app"
+	}
+
+	rule {
+		source_labels = ["__meta_kubernetes_pod_name"]
+		target_label  = "pod"
+	}
+
+	rule {
+		source_labels = ["__meta_kubernetes_pod_container_name"]
+		target_label  = "container"
+	}
+}
+
+// Reads logs through the Kubernetes API, like "kubectl logs". So Alloy needs no
+// root user and no access to the node's files.
+loki.source.kubernetes "pods" {
+	targets    = discovery.relabel.pods.output
+	forward_to = [loki.process.drop_noise.receiver]
+}
+
+// Health checks and Prometheus call the API every few seconds. Drop those lines
+// unless they failed, so real requests are easy to find.
+loki.process "drop_noise" {
+	forward_to = [loki.write.loki.receiver]
+
+	stage.drop {
+		expression = `"GET /(health|metrics) HTTP/[0-9.]+" 200`
+	}
+}
+
+loki.write "loki" {
+	endpoint {
+		url = "http://loki:3100/loki/api/v1/push"
+	}
+}

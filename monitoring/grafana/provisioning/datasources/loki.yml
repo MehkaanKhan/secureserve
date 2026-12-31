@@ -1,0 +1,10 @@
+# Lets Grafana search the logs stored in Loki.
+apiVersion: 1
+
+datasources:
+  - name: Loki
+    type: loki
+    # Fixed ID so dashboard files can refer to this data source.
+    uid: loki
+    access: proxy
+    url: http://loki:3100

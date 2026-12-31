@@ -1,0 +1,44 @@
+// Alloy collects the container logs and sends them to Loki (Docker Compose).
+// Alloy replaces Promtail, which is no longer maintained.
+
+// Find the containers of this Compose project.
+discovery.docker "containers" {
+	host = "unix:///var/run/docker.sock"
+
+	filter {
+		name   = "label"
+		values = ["com.docker.compose.project=secureserve"]
+	}
+}
+
+// Label the logs with the Compose service name, for example app="api".
+discovery.relabel "containers" {
+	targets = discovery.docker.containers.targets
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+		target_label  = "app"
+	}
+}
+
+loki.source.docker "containers" {
+	host       = "unix:///var/run/docker.sock"
+	targets    = discovery.relabel.containers.output
+	forward_to = [loki.process.drop_noise.receiver]
+}
+
+// Health checks and Prometheus call the API every few seconds. Drop those lines
+// unless they failed, so real requests are easy to find.
+loki.process "drop_noise" {
+	forward_to = [loki.write.loki.receiver]
+
+	stage.drop {
+		expression = `"GET /(health|metrics) HTTP/[0-9.]+" 200`
+	}
+}
+
+loki.write "loki" {
+	endpoint {
+		url = "http://loki:3100/loki/api/v1/push"
+	}
+}

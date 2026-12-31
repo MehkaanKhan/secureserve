@@ -15,6 +15,7 @@ kubectl create namespace argocd
 kubectl apply -n argocd --server-side -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
 kubectl -n argocd rollout status deployment/argocd-server --timeout=5m
 kubectl apply -f gitops/application.yaml
+kubectl apply -f gitops/monitoring.yaml    # Prometheus, Grafana, Loki, alerts
 ```
 
 ## Open the ArgoCD UI

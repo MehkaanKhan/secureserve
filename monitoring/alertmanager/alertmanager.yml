@@ -1,0 +1,29 @@
+# Receives alerts from Prometheus and posts them to a Discord channel.
+# Used by both Docker Compose and Kubernetes.
+route:
+  receiver: discord
+  # Alerts with the same name are sent as one message.
+  group_by: [alertname]
+  # Wait a little, so alerts that start together end up in that message.
+  group_wait: 10s
+  # Wait this long before reporting a change, including "resolved".
+  group_interval: 30s
+  # Remind if the alert is still firing.
+  repeat_interval: 3h
+
+# When the whole API is down, do not also report every single Pod.
+inhibit_rules:
+  - source_matchers: [alertname="ApiDown"]
+    target_matchers: [alertname="ApiPodDown"]
+
+receivers:
+  - name: discord
+    discord_configs:
+      # The webhook URL is a secret: anyone who has it can post in the channel.
+      # So it is read from a file that is not in Git, see monitoring/README.md.
+      - webhook_url_file: /etc/alertmanager/discord/webhook_url
+        send_resolved: true
+        title: '{{ if eq .Status "firing" }}🔥 FIRING{{ else }}✅ RESOLVED{{ end }}: {{ .CommonAnnotations.summary }}'
+        message: |-
+          {{ range .Alerts }}{{ .Annotations.description }} (severity: {{ .Labels.severity }})
+          {{ end }}

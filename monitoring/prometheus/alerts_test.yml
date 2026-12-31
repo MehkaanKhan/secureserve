@@ -1,0 +1,112 @@
+# Unit tests for alerts.yml: made-up metrics in, expected alerts out.
+# 'a+bxn' means: start at a, add b at each interval, n times.
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 15s
+
+tests:
+  - name: healthy API fires nothing
+    interval: 15s
+    input_series:
+      - series: 'up{job="secureserve-api", pod="api-1"}'
+        values: '1x40'
+      - series: 'up{job="secureserve-api", pod="api-2"}'
+        values: '1x40'
+      - series: 'secureserve_requests_total{pod="api-1", endpoint="/ask", status="200"}'
+        values: '0+100x40'
+      # 1% errors, below the 5% limit.
+      - series: 'secureserve_errors_total{pod="api-1", endpoint="/ask"}'
+        values: '0+1x40'
+      - series: 'secureserve_request_latency_seconds_bucket{pod="api-1", endpoint="/ask", le="0.5"}'
+        values: '0+100x40'
+      - series: 'secureserve_request_latency_seconds_bucket{pod="api-1", endpoint="/ask", le="+Inf"}'
+        values: '0+100x40'
+    alert_rule_test:
+      - { eval_time: 8m, alertname: ApiPodDown }
+      - { eval_time: 8m, alertname: ApiDown }
+      - { eval_time: 8m, alertname: HighErrorRate }
+      - { eval_time: 8m, alertname: HighLatency }
+
+  - name: one Pod down fires ApiPodDown only, after 1 minute
+    interval: 15s
+    input_series:
+      - series: 'up{job="secureserve-api", pod="api-1"}'
+        values: '1x40'
+      - series: 'up{job="secureserve-api", pod="api-2"}'
+        values: '1x7 0x32'
+    alert_rule_test:
+      # Down since 2m, so still waiting here.
+      - { eval_time: 2m45s, alertname: ApiPodDown }
+      - eval_time: 4m
+        alertname: ApiPodDown
+        exp_alerts:
+          - exp_labels: { severity: warning, job: secureserve-api, pod: api-2 }
+            exp_annotations:
+              summary: "API Pod is down"
+              description: "api-2 has not answered Prometheus for 1 minute."
+      - { eval_time: 4m, alertname: ApiDown }
+
+  - name: Pod removed by the HPA fires nothing
+    interval: 15s
+    input_series:
+      - series: 'up{job="secureserve-api", pod="api-1"}'
+        values: '1x40'
+      - series: 'up{job="secureserve-api", pod="api-2"}'
+        values: '1x7 stale'
+    alert_rule_test:
+      - { eval_time: 5m, alertname: ApiPodDown }
+      - { eval_time: 5m, alertname: ApiDown }
+
+  - name: no Pods at all fires ApiDown
+    interval: 15s
+    input_series:
+      - series: 'up{job="secureserve-api", pod="api-1"}'
+        values: '1x7 stale'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ApiDown
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: "The whole API is down"
+              description: "No API Pod has answered Prometheus for 1 minute."
+
+  - name: 10% errors, added up over two Pods, fires HighErrorRate
+    interval: 15s
+    input_series:
+      - series: 'secureserve_requests_total{pod="api-1", endpoint="/ask", status="200"}'
+        values: '0+100x40'
+      - series: 'secureserve_requests_total{pod="api-2", endpoint="/ask", status="200"}'
+        values: '0+80x40'
+      - series: 'secureserve_requests_total{pod="api-2", endpoint="/ask", status="500"}'
+        values: '0+20x40'
+      - series: 'secureserve_errors_total{pod="api-2", endpoint="/ask"}'
+        values: '0+20x40'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: HighErrorRate
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: "High error rate"
+              description: "10% of API requests are failing (limit 5%)."
+
+  - name: slow answers fire HighLatency
+    interval: 15s
+    input_series:
+      # Every request takes between 2.5 and 5 seconds.
+      - series: 'secureserve_request_latency_seconds_bucket{pod="api-1", endpoint="/ask", le="2.5"}'
+        values: '0x40'
+      - series: 'secureserve_request_latency_seconds_bucket{pod="api-1", endpoint="/ask", le="5"}'
+        values: '0+100x40'
+      - series: 'secureserve_request_latency_seconds_bucket{pod="api-1", endpoint="/ask", le="+Inf"}'
+        values: '0+100x40'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: HighLatency
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "Slow answers"
+              description: "p95 latency of /ask is 4.875s (limit 1s)."

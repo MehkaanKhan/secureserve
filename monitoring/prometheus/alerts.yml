@@ -1,0 +1,55 @@
+# Alert rules, used by both Docker Compose and Kubernetes.
+# "for" is how long the condition must hold before the alert fires.
+# Tests are in alerts_test.yml, see monitoring/README.md.
+groups:
+  - name: secureserve-api
+    rules:
+      # One API Pod does not answer Prometheus: crashed, hung, or its image
+      # cannot be pulled. A Pod removed by the HPA leaves the list, so scaling
+      # down does not fire this.
+      - alert: ApiPodDown
+        expr: up{job="secureserve-api"} == 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "API Pod is down"
+          description: "{{ or $labels.pod $labels.instance }} has not answered Prometheus for 1 minute."
+
+      # No API Pod answers at all, or none exists.
+      - alert: ApiDown
+        expr: absent(up{job="secureserve-api"} == 1)
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The whole API is down"
+          description: "No API Pod has answered Prometheus for 1 minute."
+
+      # Share of requests that failed with a 5xx status, over all Pods together.
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(secureserve_errors_total{endpoint!~"/metrics|/health"}[2m]))
+            / sum(rate(secureserve_requests_total{endpoint!~"/metrics|/health"}[2m]))
+            > 0.05
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High error rate"
+          description: "{{ $value | humanizePercentage }} of API requests are failing (limit 5%)."
+
+      # p95: 95% of the questions were answered faster than this. The limit suits
+      # the mock backend. Raise it when the real model is connected, because
+      # answers from a model on a CPU take several seconds.
+      - alert: HighLatency
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(secureserve_request_latency_seconds_bucket{endpoint="/ask"}[2m]))
+          ) > 1
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Slow answers"
+          description: "p95 latency of /ask is {{ $value | humanizeDuration }} (limit 1s)."
