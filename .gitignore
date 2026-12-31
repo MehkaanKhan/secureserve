@@ -36,3 +36,5 @@ semgrep-*.json
 .DS_Store
 .vscode/
 .idea/
+terraform/tfplan
+terraform/tfplan

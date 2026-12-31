@@ -3,3 +3,5 @@ fastapi==0.169.0
 starlette==1.11.2
 uvicorn==0.35.0
 prometheus-client==0.22.1
+chromadb-client==1.5.9
+httpx==0.28.1

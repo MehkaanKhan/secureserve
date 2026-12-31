@@ -32,6 +32,7 @@ env:
   # 0.77.0
   TRIVY: ghcr.io/aquasecurity/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
   # v1.58.0
+  TERRAFORM: hashicorp/terraform:1.10.5
   SYFT: ghcr.io/anchore/syft@sha256:1be4f32a53fdf0e20751603b88a26853044648089a017cc5cad7f5778a9fda03
 
 jobs:
@@ -79,9 +80,21 @@ jobs:
             "$SEMGREP" semgrep scan --error --metrics=off \
             --config p/python --config p/dockerfile --config p/kubernetes --config p/github-actions
 
+  # Checks the Terraform code: formatting and validity. Needs no cloud login.
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: terraform fmt and validate
+        run: |
+          docker run --rm -v "$PWD/terraform:/tf" -w /tf --entrypoint sh "$TERRAFORM" -c \
+            "terraform fmt -check -recursive && terraform init -backend=false -input=false && terraform validate"
+
   # Build, scan, then push. The image reaches GHCR only if every gate passed.
   build-push:
-    needs: [lint-test, secrets, code-scan]
+    needs: [lint-test, secrets, code-scan, terraform]
     runs-on: ubuntu-latest
     permissions:
       contents: read
