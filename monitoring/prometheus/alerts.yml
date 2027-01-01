@@ -40,16 +40,32 @@ groups:
           description: "{{ $value | humanizePercentage }} of API requests are failing (limit 5%)."
 
       # p95: 95% of the questions were answered faster than this. The limit suits
-      # the mock backend. Raise it when the real model is connected, because
-      # answers from a model on a CPU take several seconds.
+      # the mock backend. A real model needs several seconds, so this is skipped
+      # while Ollama answers, and HighLlmLatency below takes over. If Ollama hangs
+      # and the app falls back to mock answers, this still fires.
       - alert: HighLatency
         expr: |
           histogram_quantile(0.95,
             sum by (le) (rate(secureserve_request_latency_seconds_bucket{endpoint="/ask"}[2m]))
           ) > 1
+          unless on() sum(rate(secureserve_answers_total{backend="ollama"}[2m])) > 0
         for: 1m
         labels:
           severity: warning
         annotations:
           summary: "Slow answers"
           description: "p95 latency of /ask is {{ $value | humanizeDuration }} (limit 1s)."
+
+      # Time Ollama itself needs for an answer. Questions where Ollama failed are
+      # not counted here. No data in mock mode, so it cannot fire then.
+      - alert: HighLlmLatency
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(secureserve_llm_latency_seconds_bucket[2m]))
+          ) > 10
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Slow model"
+          description: "p95 latency of the Ollama model is {{ $value | humanizeDuration }} (limit 10s)."

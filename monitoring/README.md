@@ -50,9 +50,8 @@ the Pods together with `sum(rate(...))`.
 | `ApiPodDown` | A Pod does not answer Prometheus | 1 min |
 | `ApiDown` | No Pod answers | 1 min |
 | `HighErrorRate` | More than 5% of requests return a 5xx | 1 min |
-| `HighLatency` | p95 of `/ask` is above 1 second | 1 min |
-
-**Raise the `HighLatency` limit when the real model is connected.**
+| `HighLatency` | p95 of `/ask` is above 1 second. Skipped while Ollama answers | 1 min |
+| `HighLlmLatency` | p95 of the Ollama model is above 10 seconds | 1 min |
 
 Test the rules without a cluster:
 ```bash
