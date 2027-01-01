@@ -1,0 +1,21 @@
+# ArgoCD Application: keeps the cluster in sync with monitoring/ on the dev branch.
+#   kubectl apply -f gitops/monitoring.yaml
+# Separate from application.yaml, so a monitoring problem never blocks the app.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: monitoring
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/MehkaanKhan/secureserve.git
+    targetRevision: dev
+    path: monitoring
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

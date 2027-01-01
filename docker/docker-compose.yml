@@ -59,6 +59,7 @@ services:
       - "127.0.0.1:9090:9090"
     volumes:
       - ../monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../monitoring/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus-data:/prometheus
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9090/-/healthy"]
@@ -66,6 +67,61 @@ services:
       timeout: 5s
       start_period: 10s
       retries: 5
+    restart: unless-stopped
+
+  # Sends the alerts from Prometheus to Discord.
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    # Only reachable from this machine, not from the rest of the network.
+    ports:
+      - "127.0.0.1:9093:9093"
+    # DISCORD_WEBHOOK_URL comes from .env. Without it everything still runs, but
+    # alerts show up only in the web pages, not in Discord.
+    env_file:
+      - path: ../.env
+        required: false
+    # Alertmanager reads the URL from a file, so write it to one (in memory) first.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        printf '%s' "$$DISCORD_WEBHOOK_URL" > /etc/alertmanager/discord/webhook_url
+        exec /bin/alertmanager --config.file=/etc/alertmanager/alertmanager.yml --storage.path=/alertmanager --cluster.listen-address=
+    tmpfs:
+      - /etc/alertmanager/discord:uid=65534,gid=65534,mode=0700
+    volumes:
+      - ../monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9093/-/healthy"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 5
+    restart: unless-stopped
+
+  # Stores the logs. No published port: Grafana reads it at loki:3100.
+  # No healthcheck: the image has no shell or wget to run one with.
+  loki:
+    image: grafana/loki:3.7.11
+    command: ["-config.file=/etc/loki/loki.yml"]
+    volumes:
+      - ../monitoring/loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki-data:/loki
+    restart: unless-stopped
+
+  # Reads the logs of all containers and sends them to Loki.
+  alloy:
+    image: grafana/alloy:v1.23.0
+    command: ["run", "/etc/alloy/config.alloy", "--storage.path=/var/lib/alloy/data", "--disable-reporting"]
+    volumes:
+      - ../monitoring/alloy/compose.alloy:/etc/alloy/config.alloy:ro
+      # Needed to read the logs, but it gives Alloy full control over Docker, even
+      # with :ro. Fine on our own laptops. In Kubernetes, Alloy may only read logs.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-data:/var/lib/alloy/data
+    depends_on:
+      - loki
     restart: unless-stopped
 
   grafana:
@@ -92,4 +148,7 @@ volumes:
   chroma-data:
   ollama-data:
   prometheus-data:
+  alertmanager-data:
+  loki-data:
+  alloy-data:
   grafana-data:

@@ -1,0 +1,48 @@
+# Monitoring on Kubernetes. Deploy everything listed here with:
+#   kubectl apply -k monitoring
+# This file is here and not in k8s/ because Kustomize can only read files below
+# its own folder, and the settings are shared with Docker Compose.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - k8s/namespace.yaml
+  - k8s/prometheus.yaml
+  - k8s/alertmanager.yaml
+  - k8s/loki.yaml
+  - k8s/alloy.yaml
+  - k8s/grafana.yaml
+
+# Builds ConfigMaps from the settings files and adds a hash of the content to the
+# names. Changing a file changes the name, so the Pods restart with the new settings.
+configMapGenerator:
+  - name: prometheus-config
+    namespace: monitoring
+    files:
+      - prometheus.yml=prometheus/prometheus-k8s.yml
+      - prometheus/alerts.yml
+  - name: alertmanager-config
+    namespace: monitoring
+    files:
+      - alertmanager/alertmanager.yml
+  - name: loki-config
+    namespace: monitoring
+    files:
+      - loki/loki.yml
+  - name: alloy-config
+    namespace: monitoring
+    files:
+      - config.alloy=alloy/k8s.alloy
+  - name: grafana-datasources
+    namespace: monitoring
+    files:
+      - grafana/provisioning/datasources/prometheus.yml
+      - grafana/provisioning/datasources/loki.yml
+  - name: grafana-dashboard-provider
+    namespace: monitoring
+    files:
+      - grafana/provisioning/dashboards/dashboards.yml
+  - name: grafana-dashboards
+    namespace: monitoring
+    files:
+      - grafana/dashboards/secureserve.json
