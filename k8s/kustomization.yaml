@@ -29,4 +29,4 @@ configMapGenerator:
 #   cd k8s && kustomize edit set image ghcr.io/mehkaankhan/secureserve-api:<sha>
 images:
   - name: ghcr.io/mehkaankhan/secureserve-api
-    newTag: 03673a7fa9e1ec9a65411659e0f8ed13b7ace32e
+    newTag: 4bc92832e32428c40891bc6496bde0510c2cba04
